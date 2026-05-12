@@ -23,7 +23,7 @@ jest.setMock('cross-fetch', fetchMock);
 /* eslint-disable-next-line import/first */
 import { Web3APIPayload, EthExecutionAPI } from 'web3-types';
 /* eslint-disable-next-line import/first */
-import { ResponseError } from 'web3-errors';
+import { ConnectionTimeoutError, ResponseError } from 'web3-errors';
 /* eslint-disable-next-line import/first */
 import HttpProvider from '../../src/index';
 /* eslint-disable-next-line import/first */
@@ -62,6 +62,28 @@ describe('HttpProvider - implemented methods', () => {
 			fetchMock.mockResponseOnce(JSON.stringify(mockGetBalanceResponse), { status: 400 });
 
 			await expect(httpProvider.request(jsonRpcPayload)).rejects.toThrow(ResponseError);
+		});
+
+		it('should reject when the configured timeout elapses', async () => {
+			jest.useFakeTimers();
+			try {
+				const pendingFetch = new Promise<Response>(() => {
+					// Keep the mocked fetch unresolved so the provider timeout wins the race.
+				});
+				fetchMock.mockImplementationOnce(async () => pendingFetch);
+				const timeoutProvider = new HttpProvider('http://localhost:8545', { timeout: 5 });
+
+				const request = timeoutProvider.request(jsonRpcPayload);
+				jest.advanceTimersByTime(5);
+
+				await expect(request).rejects.toThrow(ConnectionTimeoutError);
+				expect(fetchMock).toHaveBeenLastCalledWith(
+					'http://localhost:8545',
+					expect.not.objectContaining({ timeout: expect.any(Number) }),
+				);
+			} finally {
+				jest.useRealTimers();
+			}
 		});
 	});
 });

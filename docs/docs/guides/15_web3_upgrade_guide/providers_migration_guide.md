@@ -37,7 +37,7 @@ interface HttpHeader {
 }
 ```
 
-In v4, the options is of type `HttpProviderOptions`, which is an object with a `providerOptions` key and value a `RequestInit` object.
+In v4, the options is of type `HttpProviderOptions`, which is an object with an optional `timeout` in milliseconds and a `providerOptions` key whose value is a `RequestInit` object.
 Regarding `RequestInit` see [microsoft's github](https://microsoft.github.io/PowerBI-JavaScript/interfaces/_node_modules_typedoc_node_modules_typescript_lib_lib_dom_d_.requestinit.html).
 
 For example:
@@ -62,6 +62,7 @@ let httpOptions = {
 
 // in v4
 let httpOptions = {
+	timeout: 20000, // ms
 	providerOptions: {
 		body: undefined,
 		cache: 'force-cache',

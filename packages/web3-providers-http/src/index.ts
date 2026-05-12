@@ -26,10 +26,15 @@ import {
 	Web3BaseProvider,
 	Web3ProviderStatus,
 } from 'web3-types';
-import { InvalidClientError, MethodNotImplementedError, ResponseError } from 'web3-errors';
-import { HttpProviderOptions } from './types.js';
+import {
+	ConnectionTimeoutError,
+	InvalidClientError,
+	MethodNotImplementedError,
+	ResponseError,
+} from 'web3-errors';
+import { HttpProviderOptions, HttpProviderRequestInit } from './types.js';
 
-export { HttpProviderOptions } from './types.js';
+export { HttpProviderOptions, HttpProviderRequestInit } from './types.js';
 
 export default class HttpProvider<
 	API extends Web3APISpec = EthExecutionAPI,
@@ -48,6 +53,67 @@ export default class HttpProvider<
 		return typeof clientUrl === 'string' ? /^http(s)?:\/\//i.test(clientUrl) : false;
 	}
 
+	private static getRequestTimeout(
+		requestOptions?: HttpProviderRequestInit,
+		providerOptions?: HttpProviderRequestInit,
+		httpProviderOptions?: HttpProviderOptions,
+	): number | undefined {
+		for (const timeout of [
+			requestOptions?.timeout,
+			providerOptions?.timeout,
+			httpProviderOptions?.timeout,
+		]) {
+			if (typeof timeout === 'number' && Number.isFinite(timeout) && timeout >= 0) {
+				return timeout;
+			}
+		}
+
+		return undefined;
+	}
+
+	private async fetchWithTimeout(
+		requestOptions: RequestInit,
+		timeout: number | undefined,
+	): Promise<Response> {
+		if (timeout === undefined) {
+			return fetch(this.clientUrl, requestOptions);
+		}
+
+		const existingSignal = requestOptions.signal;
+		const controller =
+			typeof AbortController !== 'undefined' ? new AbortController() : undefined;
+		const abort = () => controller?.abort();
+
+		if (controller) {
+			if (existingSignal?.aborted) {
+				controller.abort();
+			} else {
+				existingSignal?.addEventListener('abort', abort, { once: true });
+			}
+		}
+
+		let timeoutId: ReturnType<typeof setTimeout> | undefined;
+		const timeoutPromise = new Promise<never>((_, reject) => {
+			timeoutId = setTimeout(() => {
+				controller?.abort();
+				reject(new ConnectionTimeoutError(timeout));
+			}, timeout);
+		});
+
+		try {
+			return await Promise.race([
+				fetch(this.clientUrl, {
+					...requestOptions,
+					signal: controller?.signal ?? requestOptions.signal,
+				}),
+				timeoutPromise,
+			]);
+		} finally {
+			if (timeoutId !== undefined) clearTimeout(timeoutId);
+			existingSignal?.removeEventListener('abort', abort);
+		}
+	}
+
 	/* eslint-disable class-methods-use-this */
 	public getStatus(): Web3ProviderStatus {
 		throw new MethodNotImplementedError();
@@ -63,21 +129,32 @@ export default class HttpProvider<
 		ResultType = Web3APIReturnType<API, Method>,
 	>(
 		payload: Web3APIPayload<API, Method>,
-		requestOptions?: RequestInit,
+		requestOptions?: HttpProviderRequestInit,
 	): Promise<JsonRpcResponseWithResult<ResultType>> {
-		const providerOptionsCombined = {
-			...this.httpProviderOptions?.providerOptions,
+		const providerOptions = this.httpProviderOptions?.providerOptions;
+		const timeout = HttpProvider.getRequestTimeout(
+			requestOptions,
+			providerOptions,
+			this.httpProviderOptions,
+		);
+		const providerOptionsCombined: HttpProviderRequestInit = {
+			...providerOptions,
 			...requestOptions,
 		};
-		const response = await fetch(this.clientUrl, {
-			...providerOptionsCombined,
-			method: 'POST',
-			headers: {
-				...providerOptionsCombined.headers,
-				'Content-Type': 'application/json',
+		delete providerOptionsCombined.timeout;
+
+		const response = await this.fetchWithTimeout(
+			{
+				...providerOptionsCombined,
+				method: 'POST',
+				headers: {
+					...providerOptionsCombined.headers,
+					'Content-Type': 'application/json',
+				},
+				body: JSON.stringify(payload),
 			},
-			body: JSON.stringify(payload),
-		});
+			timeout,
+		);
 		if (!response.ok) {
 			// eslint-disable-next-line @typescript-eslint/no-unsafe-argument
 			throw new ResponseError(await response.json(), undefined, undefined, response.status);

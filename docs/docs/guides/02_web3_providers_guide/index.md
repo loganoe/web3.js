@@ -59,12 +59,13 @@ await web3.eth.getBlockNumber();
 
 #### Configuring HTTP Providers
 
-HTTP providers can be configured by including an [`HttpProviderOptions`](/api/web3-providers-http/interface/HttpProviderOptions/) object in the [`HttpProvider` constructor](/api/web3-providers-http/class/HttpProvider#constructor). The `HttpProviderOptions` type has a single property, `providerOptions`, which is a standard TypeScript [`RequestInit`](https://microsoft.github.io/PowerBI-JavaScript/interfaces/_node_modules_typedoc_node_modules_typescript_lib_lib_dom_d_.requestinit.html) object.
+HTTP providers can be configured by including an [`HttpProviderOptions`](/api/web3-providers-http/interface/HttpProviderOptions/) object in the [`HttpProvider` constructor](/api/web3-providers-http/class/HttpProvider#constructor). The `HttpProviderOptions` type accepts a `timeout` in milliseconds and a `providerOptions` property, which is a standard TypeScript [`RequestInit`](https://microsoft.github.io/PowerBI-JavaScript/interfaces/_node_modules_typedoc_node_modules_typescript_lib_lib_dom_d_.requestinit.html) object.
 
 ```ts title='Configuring an HTTP Provider'
 import { Web3, HttpProvider } from 'web3';
 
 const httpOptions = {
+	timeout: 20000,
 	providerOptions: {
 		body: undefined,
 		cache: 'force-cache',
